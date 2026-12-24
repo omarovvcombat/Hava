@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="az">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Havam">
+<title>Havam</title>
+<style>
+:root{--a:#0f4f99;--b:#2b7fb8;--card:rgba(255,255,255,.14);--line:rgba(255,255,255,.22);--ink:#fff;--on:#10233f;--shade:0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--card:rgba(6,10,26,.34);--line:rgba(255,255,255,.12);--shade:.34}}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--a)}
+body{font:16px/1.45 -apple-system,system-ui,sans-serif;color:var(--ink);padding:calc(14px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom))}
+#bg,#fx{position:fixed;inset:0;pointer-events:none}
+#bg{z-index:-2;background:linear-gradient(rgba(0,0,0,var(--shade)),rgba(0,0,0,var(--shade))),linear-gradient(170deg,var(--a),var(--b))}
+#fx{z-index:-1;overflow:hidden}
+#fx i{position:absolute;top:-30px;animation:fall linear infinite}
+@keyframes fall{to{transform:translateY(110vh)}}
+@media (prefers-reduced-motion:reduce){#fx{display:none}}
+main{max-width:480px;margin:auto}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:9px 15px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ink)}
+input{flex:1;min-width:0}
+input::placeholder{color:var(--ink);opacity:.75}
+.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-bottom:10px}
+.row button{white-space:nowrap}
+button.on{background:var(--ink);color:var(--on);font-weight:600}
+.seg button{flex:1}
+.hero{text-align:center;padding:18px 0 22px}
+.hero h1{font-size:24px;font-weight:600}
+.temp{font:200 96px/1.1 ui-rounded,-apple-system,sans-serif}
+.icon{font-size:58px}
+section{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
+h2{font-size:17px;margin-bottom:10px}
+.item{display:flex;gap:12px;padding:8px 0}
+.item+.item{border-top:1px solid var(--line)}
+.item span{font-size:24px;width:30px;text-align:center}
+.item small{display:block;opacity:.78}
+.hours{display:flex;gap:18px;overflow-x:auto;text-align:center;white-space:nowrap}
+.day{display:grid;grid-template-columns:1fr 36px 60px 80px;padding:6px 0;align-items:center}
+.day span:last-child{text-align:right}
+#msg{text-align:center;margin:8px 0}
+.meter{height:10px;border-radius:9px;background:var(--line);overflow:hidden}
+.meter div{height:100%;background:var(--ink)}
+</style>
+</head>
+<body>
+<div id="bg"></div><div id="fx"></div>
+<main>
+  <form class="row" id="search">
+    <input id="q" placeholder="Şəhər axtar" aria-label="Şəhər adı">
+    <button>Axtar</button>
+    <button type="button" id="geo" aria-label="Mənim yerim">📍</button>
+  </form>
+  <div class="row" id="cities"></div>
+  <div class="row seg">
+    <button data-g="q">👩 Qadın</button>
+    <button data-g="k">👨 Kişi</button>
+  </div>
+  <p id="msg" role="status"></p>
+  <div id="app"></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const CITIES=[["Bakı",40.41,49.87],["Gəncə",40.68,46.36],["Sumqayıt",40.59,49.67],["Şəki",41.19,47.17],["Lənkəran",38.75,48.85],["Naxçıvan",39.21,45.41],["Quba",41.36,48.51],["Şuşa",39.76,46.75]];
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let gender=store.get("g")||"q",place=store.get("p")||CITIES[0],data=null,req=0;
+
+const WEAR={
+k:[["Qalın gödəkçə, isti sviter, termo alt paltarı","Qalın şalvar","Su keçirməyən isti botlar"],
+["Palto və ya gödəkçə, sviter","Cins və ya qalın şalvar","Dəri botlar"],
+["Yüngül gödəkçə və ya hudi","Cins və ya çino şalvar","Kedlər"],
+["Köynək və ya futbolka, axşama nazik jaket","Yüngül şalvar","Ked və ya lofer"],
+["Pambıq futbolka və ya qısaqol köynək","Kətan şalvar və ya şort","Hava keçirən yüngül ayaqqabı"],
+["Açıq rəngli, bol kətan futbolka","Şort","Sandal və ya yüngül ked"]],
+q:[["Uzun isti palto, yun sviter, termo alt paltarı","Qalın şalvar və ya isti kolqotla uzun yubka","Su keçirməyən isti botlar"],
+["Palto, trikotaj sviter","Cins və ya yun yubka, qalın kolqot","Hündürboğaz botlar"],
+["Trençkot və ya kardiqan","Cins, şalvar və ya midi yubka","Ked və ya qısa botlar"],
+["Bluzka və ya futbolka, axşama nazik jaket","Yüngül şalvar, yubka və ya don","Balet ayaqqabısı və ya ked"],
+["Yüngül don və ya pambıq bluzka","Kətan şalvar və ya yubka","Sandal"],
+["Açıq rəngli, bol kətan don","Yüngül yubka və ya şort","Açıq sandal"]]};
+
+function kind(c,day){
+  if(c<=2)return day?[c?"🌤️":"☀️",c?"Az buludlu":"Açıq səma","sun"]:["🌙",c?"Az buludlu gecə":"Aydın gecə","night"];
+  if(c===3)return["☁️","Buludlu","cloud"];
+  if(c<=48)return["🌫️","Dumanlı","cloud"];
+  if(c<=57)return["🌦️","Çiskin","rain"];
+  if(c<=67)return["🌧️","Yağışlı","rain"];
+  if(c<=77)return["❄️","Qarlı","snow"];
+  if(c<=82)return["🌧️","Leysan","rain"];
+  if(c<=86)return["🌨️","Qar yağışı","snow"];
+  return["⛈️","Şimşəkli","rain"];
+}
+const THEME={sun:["#0f4f99","#2b7fb8"],hot:["#9c3a22","#b86a14"],cloud:["#36465f","#5d728c"],rain:["#1b2a47","#3b5a76"],snow:["#38517a","#5f7aa3"],night:["#0b1030","#35295e"]};
+const item=(i,t,d)=>`<div class="item"><span>${i}</span><div><small>${t}</small>${d}</div></div>`;
+
+function fx(type){
+  const box=$("fx");box.innerHTML="";
+  if(type!=="rain"&&type!=="snow")return;
+  for(let n=0;n<40;n++){
+    const p=document.createElement("i"),snow=type==="snow";
+    p.textContent=snow?"•":"";
+    p.style.cssText=`left:${Math.random()*100}%;animation-duration:${snow?5+Math.random()*5:.7+Math.random()*.6}s;animation-delay:-${Math.random()*8}s;`+(snow?"opacity:.8":"width:1.5px;height:20px;background:rgba(255,255,255,.4)");
+    box.append(p);
+  }
+}
+
+function render(){
+  document.querySelectorAll("[data-g]").forEach(b=>b.classList.toggle("on",b.dataset.g===gender));
+  document.querySelectorAll("#cities button").forEach(b=>b.classList.toggle("on",b.textContent===place[0]));
+  if(!data)return;
+  const c=data.current,d=data.daily,h=data.hourly,t=c.apparent_temperature;
+  const [icon,label,type]=kind(c.weather_code,c.is_day);
+  const theme=THEME[type==="sun"&&t>=28?"hot":type];
+  document.documentElement.style.setProperty("--a",theme[0]);
+  document.documentElement.style.setProperty("--b",theme[1]);
+  let start=h.time.findIndex(x=>x>=c.time.slice(0,13));
+  if(start<0)start=0;
+  const rain=Math.max(0,...h.precipitation_probability.slice(start,start+12).map(x=>x||0));
+  const uv=d.uv_index_max[0]||0,wind=c.wind_speed_10m,wet=rain>=50||c.precipitation>0;
+  const band=t<=0?0:t<10?1:t<17?2:t<24?3:t<30?4:5,w=WEAR[gender][band],her=gender==="q";
+
+  let tips="";
+  if(wet)tips+=item("☔","Yağıntı",`Çətir götürün. Yağıntı ehtimalı ${rain}%`);
+  if(uv>=3&&c.is_day)tips+=item("🕶️","Günəş",uv>=6?"SPF 30+ krem və gün eynəyi vacibdir":"SPF krem istifadə etmək yaxşı olar");
+  if(wind>=30)tips+=item("💨","Külək",her?"Saçı yığın, geniş yubkadan çəkinin":"Kapüşonlu, küləkkeçirməyən gödəkçə seçin");
+  if(t<10)tips+=item("🧣","İsti qalın","Şərf və əlcək unutmayın");
+  if(t>=24)tips+=item("💧","Su","Gün ərzində tez-tez su için");
+  if(c.relative_humidity_2m>=75&&!wet)tips+=item("🌁","Rütubət",her?"Saç dağıla bilər, saç serumu kömək edər":"Tez quruyan parça seçin");
+  tips+=item("🧴","Qulluq",t<10?(her?"Qalın nəmləndirici və dodaq balzamı":"Üz kremi və dodaq balzamı"):t>=24?(her?"Yüngül, suya davamlı makiyaj":"Dezodorant və nəfəs alan parça"):"Yüngül nəmləndirici kifayətdir");
+
+  const score=Math.max(1,Math.min(10,Math.round(10-Math.abs(t-21)/3-rain/25-Math.max(0,wind-15)/10)));
+  const color={sun:"Ağ, mavi və bej",cloud:"Sarı və ya qırmızı aksent",rain:"Tünd göy və zeytun",snow:"Bordo və krem",night:"Qara və gümüşü"}[type];
+  const days=["Bazar","B. e.","Ç. a.","Çərşənbə","C. a.","Cümə","Şənbə"];
+
+  $("app").innerHTML=`
+  <div class="hero"><h1 id="name"></h1><div class="icon">${icon}</div>
+    <div class="temp">${Math.round(c.temperature_2m)}°</div>
+    <p>${label}, hiss olunur ${Math.round(t)}°</p>
+    <p>Külək ${Math.round(wind)} km/saat, rütubət ${c.relative_humidity_2m}%</p></div>
+  <section><h2>Nə geyinim?</h2>
+    ${item(her?"🧥":"👕","Üst geyim",w[0])}${item("👖","Alt geyim",w[1])}${item(her?"👢":"👟","Ayaqqabı",w[2])}${item("🎨","Günün rəngi",color)}</section>
+  <section><h2>Günün məsləhətləri</h2>${tips}</section>
+  <section><h2>Gəzinti üçün hava: ${score}/10</h2><div class="meter"><div style="width:${score*10}%"></div></div></section>
+  <section><h2>Saatlıq</h2><div class="hours">${h.time.slice(start,start+24).map((x,i)=>`<div>${x.slice(11,16)}<br>${kind(h.weather_code[start+i],h.is_day[start+i])[0]}<br><b>${Math.round(h.temperature_2m[start+i])}°</b></div>`).join("")}</div></section>
+  <section><h2>7 günlük</h2>${d.time.map((x,i)=>`<div class="day"><span>${i?days[new Date(x+"T12:00").getDay()]:"Bu gün"}</span><span>${kind(d.weather_code[i],1)[0]}</span><span>💧${d.precipitation_probability_max[i]??0}%</span><span>${Math.round(d.temperature_2m_min[i])}° / <b>${Math.round(d.temperature_2m_max[i])}°</b></span></div>`).join("")}</section>`;
+  $("name").textContent=place[0];
+  fx(type);
+}
+
+async function load(p,quiet){
+  const id=++req;
+  place=p;
+  if(!quiet){data=null;$("app").innerHTML="";render();$("msg").textContent="Hava məlumatı yüklənir…";}
+  try{
+    const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p[1]}&longitude=${p[2]}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max&timezone=auto`);
+    if(!r.ok)throw new Error("server "+r.status);
+    const json=await r.json();
+    if(id!==req)return;
+    data=json;store.set("p",p);$("msg").textContent="Yeniləndi: "+new Date().toTimeString().slice(0,5);render();
+  }catch(e){
+    if(id===req)$("msg").textContent="Məlumat yüklənmədi. Faylı Claude daxilində açmısınızsa, GitHub linkini Safari-də açın. Xəta: "+e.message;
+  }
+}
+
+CITIES.forEach(c=>{const b=document.createElement("button");b.textContent=c[0];b.onclick=()=>load(c);$("cities").append(b)});
+document.querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{gender=b.dataset.g;store.set("g",gender);render()});
+
+$("search").onsubmit=async e=>{
+  e.preventDefault();
+  const q=$("q").value.trim();if(!q)return;
+  $("q").blur();
+  const plain=q.replace(/ə/gi,"a").replace(/ı/g,"i");
+  try{
+    let found;
+    for(const name of [q,plain]){
+      const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=${encodeURIComponent(name)}`);
+      found=(await r.json()).results?.[0];
+      if(found)break;
+    }
+    if(found)load([found.name,found.latitude,found.longitude]);
+    else $("msg").textContent="Şəhər tapılmadı. Adı ingiliscə yazıb yoxlayın.";
+  }catch(err){$("msg").textContent="Axtarış alınmadı. İnterneti yoxlayın."}
+};
+
+$("geo").onclick=()=>{
+  if(!navigator.geolocation)return $("msg").textContent="Bu brauzer yerinizi müəyyən edə bilmir.";
+  $("msg").textContent="Yeriniz axtarılır…";
+  navigator.geolocation.getCurrentPosition(
+    p=>load(["Mənim yerim",p.coords.latitude,p.coords.longitude]),
+    ()=>$("msg").textContent="Yer icazəsi verilmədi. Şəhəri siyahıdan seçin.");
+};
+
+load(place);
+setInterval(()=>{if(!document.hidden)load(place,true)},15*60*1000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load(place,true)});
+</script>
+</body>
+</html>
